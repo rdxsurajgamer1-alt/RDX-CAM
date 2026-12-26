@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+  <com.rdxcam.ui.CompareView android:id="@+id/compare" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
+  <TextView android:id="@+id/hint" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:text="@string/compare_hint"/>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center">
+    <Button android:id="@+id/share" style="?android:attr/borderlessButtonStyle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/share"/>
+    <Button android:id="@+id/delete" style="?android:attr/borderlessButtonStyle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/delete"/>
+  </LinearLayout>
+</LinearLayout>

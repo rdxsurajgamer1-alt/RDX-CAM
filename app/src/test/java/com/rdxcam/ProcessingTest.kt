@@ -1,0 +1,63 @@
+package com.rdxcam
+
+import com.rdxcam.processing.core.*
+import org.junit.Assert.*
+import org.junit.Test
+import kotlin.math.abs
+import kotlin.random.Random
+
+class ArrayImage(override val width: Int, override val height: Int, val px: IntArray) : PixelRows {
+    override fun read(y: Int, rows: Int, out: IntArray) {
+        px.copyInto(out, 0, y * width, (y + rows) * width)
+    }
+    override fun write(y: Int, rows: Int, data: IntArray, offset: Int) {
+        data.copyInto(px, y * width, offset, offset + rows * width)
+    }
+}
+
+private fun gray(v: Int) = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+
+class ProcessingTest {
+    @Test fun flatImageIsUnchanged() {
+        val img = ArrayImage(40, 300, IntArray(40 * 300) { gray(128) })
+        Enhancer.enhance(img, EnhanceParams(8, 0.6f, true))
+        assertTrue(img.px.all { it == gray(128) })
+    }
+
+    @Test fun noiseIsReduced() {
+        val rnd = Random(1)
+        val img = ArrayImage(64, 300, IntArray(64 * 300) { gray(128 + rnd.nextInt(-5, 6)) })
+        fun error() = img.px.sumOf { abs(luma(it) - 128) }
+        val before = error()
+        Enhancer.enhance(img, EnhanceParams(12, 0.3f, false))
+        assertTrue(error() < before * 0.7)
+    }
+
+    @Test fun stripsLeaveNoSeams() {
+        // A vertical gradient pattern that repeats across strip borders must give identical rows.
+        val img = ArrayImage(32, 400, IntArray(32 * 400) { gray(if ((it / 32) % 2 == 0) 90 else 150) })
+        Enhancer.enhance(img, EnhanceParams(8, 0.6f, false))
+        for (y in 2 until 396 step 2) assertEquals(img.px[2 * 32], img.px[y * 32])
+    }
+
+    @Test fun darkPhotoIsLiftedButEndsStay() {
+        val lut = ToneCurve.from(IntArray(256).also { it[40] = 1000 })
+        assertTrue(lut[40] > 40)
+        assertEquals(0, lut[0])
+        assertEquals(255, lut[255])
+    }
+
+    @Test fun subjectStaysSharpAndBackgroundBlurs() {
+        val w = 120
+        val h = 120
+        // Checkerboard everywhere; the middle square is the "person".
+        val src = IntArray(w * h) { gray(if ((it % w / 4 + it / w / 4) % 2 == 0) 60 else 200) }
+        val alpha = Plane(w, h, FloatArray(w * h) {
+            if (it % w in 40..79 && it / w in 40..79) 1f else 0f
+        })
+        val img = ArrayImage(w, h, src.copyOf())
+        PortraitBlur.composite(img, PortraitBlur.blurBackground(src, alpha, 6), alpha)
+        assertEquals(src[60 * w + 60], img.px[60 * w + 60])
+        assertTrue(abs(luma(img.px[10 * w + 10]) - 130) < 25)
+    }
+}
