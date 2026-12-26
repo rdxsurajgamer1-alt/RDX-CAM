@@ -110,7 +110,7 @@ class ColorActivity : AppCompatActivity() {
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
                         setColor(ColorEdit.rgb(hue, 0.85f, 0.5f))
-                        if (i == color) setStroke(dp(4), Color.WHITE)
+                        if (i == this@ColorActivity.color) setStroke(dp(4), Color.WHITE)
                     }
                     setOnClickListener { color = i; render() }
                 }
