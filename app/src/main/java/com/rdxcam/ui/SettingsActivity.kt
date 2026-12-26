@@ -26,6 +26,8 @@ class SettingsActivity : AppCompatActivity() {
         ui.strong.setOnCheckedChangeListener { _, v -> s.strongProcessing = v }
         ui.gpu.isChecked = s.useGpu
         ui.gpu.setOnCheckedChangeListener { _, v -> s.useGpu = v }
+        ui.mirror.isChecked = s.mirrorSelfie
+        ui.mirror.setOnCheckedChangeListener { _, v -> s.mirrorSelfie = v }
         ui.blur.progress = s.blurStrength
         ui.blur.onChange { s.blurStrength = it }
 

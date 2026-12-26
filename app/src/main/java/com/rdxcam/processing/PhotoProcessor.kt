@@ -10,6 +10,8 @@ import com.rdxcam.data.PhotoStore
 import com.rdxcam.data.Settings
 import com.rdxcam.processing.core.*
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,13 +23,18 @@ import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
+/** A shot that is still being enhanced, shown in the gallery. */
+data class Job(val id: String, val file: File, val progress: Int = 0)
+
 data class ProcessState(
-    val pending: Int = 0,
-    val message: String = "",
-    val progress: Int = 0,
+    val jobs: List<Job> = emptyList(),
     val lastPhoto: Uri? = null,
     val notice: String? = null
-)
+) {
+    val pending get() = jobs.size
+}
+
+private class Look(val hd: Float, val smooth: Float, val brightness: Float, val blur: Int)
 
 /**
  * Lives in the Application, so work continues across rotation and screen changes.
@@ -61,19 +68,31 @@ class PhotoProcessor(private val context: Context) {
 
     fun submit(file: File, portrait: Boolean, enhance: Boolean) {
         val saveOriginal = settings.saveOriginal
-        _state.update { it.copy(pending = it.pending + 1, notice = null) }
+        // Slider values are read now, so later changes do not affect this shot.
+        val look = Look(
+            settings.hd / 100f, settings.smooth / 100f,
+            settings.brightness / 100f, settings.blurStrength
+        )
+        val id = file.nameWithoutExtension
+        val needsProcessing = enhance || portrait
+        _state.update { it.copy(jobs = it.jobs + Job(id, file), notice = null) }
+        // The original reaches the gallery at once, even while an earlier shot is processing.
+        val saved = scope.async(Dispatchers.IO) {
+            if (saveOriginal || !needsProcessing) {
+                runCatching { store.saveFile(file, id + PhotoStore.ORIGINAL) }.getOrNull()
+                    .also { uri -> _state.update { it.copy(lastPhoto = uri ?: it.lastPhoto) } }
+            } else null
+        }
         scope.launch {
-            val id = file.nameWithoutExtension
             var original: Uri? = null
             var result: Uri? = null
             var notice: String? = null
             try {
-                val needsProcessing = enhance || portrait
-                if (saveOriginal || !needsProcessing) {
-                    original = store.saveFile(file, id + PhotoStore.ORIGINAL)
-                }
+                original = saved.await()
                 result = original
-                if (needsProcessing) result = process(file, id, portrait, enhance) { notice = it }
+                if (needsProcessing) {
+                    result = process(file, id, portrait, enhance, look) { notice = it }
+                } else check(original != null)
                 file.delete()
             } catch (t: Throwable) {
                 // Includes OutOfMemoryError: never lose the shot.
@@ -85,19 +104,25 @@ class PhotoProcessor(private val context: Context) {
                 if (result != null) file.delete()
                 else notice = "Could not save photo. Check free storage."
             }
-            _state.update {
-                it.copy(pending = it.pending - 1, lastPhoto = result ?: it.lastPhoto, notice = notice)
+            _state.update { s ->
+                s.copy(
+                    jobs = s.jobs.filterNot { it.id == id },
+                    lastPhoto = result ?: s.lastPhoto,
+                    notice = notice
+                )
             }
         }
     }
 
-    private fun step(message: String, progress: Int) =
-        _state.update { it.copy(message = message, progress = progress) }
+    private fun step(id: String, progress: Int) = _state.update { s ->
+        s.copy(jobs = s.jobs.map { if (it.id == id) it.copy(progress = progress) else it })
+    }
 
     private fun process(
-        file: File, id: String, portrait: Boolean, enhance: Boolean, notice: (String) -> Unit
+        file: File, id: String, portrait: Boolean, enhance: Boolean, look: Look,
+        notice: (String) -> Unit
     ): Uri {
-        step("Enhancing Photo", 5)
+        step(id, 5)
         val bitmap = decode(file)
         try {
             val rows = BitmapRows(bitmap)
@@ -113,7 +138,7 @@ class PhotoProcessor(private val context: Context) {
             }
 
             if (enhance) {
-                step("Improving Details", 25)
+                step(id, 25)
                 val iso = ExifInterface(file)
                     .getAttributeInt(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, 100)
                 val strong = settings.strongProcessing
@@ -123,11 +148,20 @@ class PhotoProcessor(private val context: Context) {
                     iso >= 300 -> 7
                     else -> 4
                 } + if (strong) 2 else 0
-                val sharpen = (if (iso >= 800) 0.35f else 0.6f) * if (strong) 1.35f else 1f
+                val sharpen = (if (iso >= 800) 0.3f else 0.4f + 1.1f * look.hd) *
+                    if (strong) 1.3f else 1f
                 val skin = masks?.skin?.let { m -> SkinMap { u, v -> m.sample(u, v) } }
-                Enhancer.enhance(rows, EnhanceParams(denoise, sharpen, true), skin) {
-                    step("Improving Details", 25 + (it * 45).toInt())
+                Enhancer.enhance(rows, EnhanceParams(denoise, sharpen, look.brightness), skin) {
+                    step(id, 25 + (it * 30).toInt())
                 }
+                step(id, 60)
+                val small = scaled(bitmap, RETOUCH_SIDE)
+                val px = IntArray(small.width * small.height)
+                small.getPixels(px, 0, small.width, 0, 0, small.width, small.height)
+                val sw = small.width
+                val sh = small.height
+                if (small !== bitmap) small.recycle()
+                Retouch.apply(rows, px, sw, sh, skin, look.smooth, look.hd)
             }
 
             if (portrait && masks != null) {
@@ -136,12 +170,12 @@ class PhotoProcessor(private val context: Context) {
                 if (coverage < 0.03f) {
                     notice("No person found: background not blurred.")
                 } else {
-                    step("Blurring Background", 75)
-                    blur(bitmap, rows, person)
+                    step(id, 75)
+                    blur(bitmap, rows, person, look.blur)
                 }
             }
 
-            step("Finalizing Image", 90)
+            step(id, 90)
             val uri = store.insert(id + PhotoStore.ENHANCED) {
                 check(bitmap.compress(Bitmap.CompressFormat.JPEG, settings.jpegQuality, it))
             }
@@ -152,7 +186,7 @@ class PhotoProcessor(private val context: Context) {
         }
     }
 
-    private fun blur(bitmap: Bitmap, rows: PixelRows, person: Plane) {
+    private fun blur(bitmap: Bitmap, rows: PixelRows, person: Plane, strength: Int) {
         val small = scaled(bitmap, BLUR_SIDE)
         val w = small.width
         val h = small.height
@@ -164,7 +198,7 @@ class PhotoProcessor(private val context: Context) {
             person.sample((it % w + 0.5f) / w, (it / w + 0.5f) / h)
         })
         val alpha = PortraitBlur.refineMask(guide, mask, r = 10)
-        val radius = (maxOf(w, h) * settings.blurStrength / 100f * 0.014f).roundToInt()
+        val radius = (maxOf(w, h) * strength / 100f * 0.014f).roundToInt()
         if (radius < 1) return
         PortraitBlur.composite(rows, PortraitBlur.blurBackground(px, alpha, radius), alpha)
     }
@@ -201,5 +235,6 @@ class PhotoProcessor(private val context: Context) {
     private companion object {
         const val MAX_PIXELS = 13_000_000L
         const val BLUR_SIDE = 1440
+        const val RETOUCH_SIDE = 1600
     }
 }

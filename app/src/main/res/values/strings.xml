@@ -34,4 +34,10 @@
   <string-array name="quality_names"><item>Standard (85)</item><item>High (92)</item><item>Very high (95)</item><item>Maximum (100)</item></string-array>
   <string-array name="resolution_names"><item>Largest available</item><item>About 12 MP</item><item>About 8 MP</item><item>About 5 MP</item></string-array>
   <string-array name="flash_names"><item>Auto</item><item>On</item><item>Off</item></string-array>
+  <string name="mirror">Mirror selfie (save as seen)</string>
+  <string name="magic">✨</string>
+  <string name="hd">HD</string>
+  <string name="smooth">Face smooth</string>
+  <string name="bright">Brightness</string>
+  <string name="blur_short">Blur</string>
 </resources>

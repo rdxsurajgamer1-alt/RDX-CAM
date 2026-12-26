@@ -15,6 +15,20 @@ class Settings(context: Context) {
     var blurStrength: Int
         get() = p.getInt("blur", 55)
         set(v) = p.edit().putInt("blur", v).apply()
+    /** 0..100 sliders for the enhanced photo. */
+    var hd: Int
+        get() = p.getInt("hd", 70)
+        set(v) = p.edit().putInt("hd", v).apply()
+    var smooth: Int
+        get() = p.getInt("smooth", 45)
+        set(v) = p.edit().putInt("smooth", v).apply()
+    var brightness: Int
+        get() = p.getInt("bright", 25)
+        set(v) = p.edit().putInt("bright", v).apply()
+    /** true: selfie saved like the mirror-style preview. false: preview and photo not mirrored. */
+    var mirrorSelfie: Boolean
+        get() = p.getBoolean("mirror", true)
+        set(v) = p.edit().putBoolean("mirror", v).apply()
     var jpegQuality: Int
         get() = p.getInt("quality", 95)
         set(v) = p.edit().putInt("quality", v).apply()

@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.media.ThumbnailUtils
 import android.net.Uri
 import android.os.Bundle
 import android.util.Size
@@ -42,6 +43,7 @@ class MainActivity : AppCompatActivity() {
     private var front = false
     private var zoom = 1f
     private var capturing = false
+    private var panelOpen = false
     private var shownPhoto: Uri? = null
     private var boundMegapixels = 0
 
@@ -104,6 +106,10 @@ class MainActivity : AppCompatActivity() {
             else camera.setFlash(settings.flashMode)
         }
         ui.blurBar.progress = settings.blurStrength
+        ui.hdBar.progress = settings.hd
+        ui.smoothBar.progress = settings.smooth
+        ui.brightBar.progress = settings.brightness
+        applyMirror()
         updateFlashLabel()
         refreshThumbnail()
     }
@@ -119,6 +125,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startCamera() {
         ui.permissionPanel.visibility = View.GONE
+        applyMirror()
         ui.shutter.isEnabled = false
         boundMegapixels = settings.megapixels
         camera.start(front, settings.megapixels, settings.flashMode) {
@@ -175,6 +182,13 @@ class MainActivity : AppCompatActivity() {
 
         ui.exposureBar.onChange { camera.setExposure(it + camera.exposureRange.first) }
         ui.blurBar.onChange { settings.blurStrength = it }
+        ui.hdBar.onChange { settings.hd = it }
+        ui.smoothBar.onChange { settings.smooth = it }
+        ui.brightBar.onChange { settings.brightness = it }
+        ui.magic.setOnClickListener {
+            panelOpen = !panelOpen
+            updateModeUi()
+        }
 
         val pinch = ScaleGestureDetector(this,
             object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -201,6 +215,7 @@ class MainActivity : AppCompatActivity() {
             else -> false
         }
         mode = target
+        panelOpen = target == Mode.PROTECT
         updateModeUi()
         if (wantFront != front) {
             front = wantFront
@@ -231,9 +246,15 @@ class MainActivity : AppCompatActivity() {
         ).forEach { (button, m) ->
             button.setTextColor(if (m == mode) Color.rgb(255, 204, 0) else Color.WHITE)
         }
-        val protect = if (mode == Mode.PROTECT) View.VISIBLE else View.GONE
-        ui.blurBar.visibility = protect
-        ui.hint.visibility = protect
+        val editable = mode != Mode.NORMAL
+        ui.magic.visibility = if (editable) View.VISIBLE else View.GONE
+        ui.panel.visibility = if (editable && panelOpen) View.VISIBLE else View.GONE
+        ui.blurRow.visibility = if (mode == Mode.PROTECT) View.VISIBLE else View.GONE
+    }
+
+    /** PreviewView mirrors the front camera; flip it back when mirroring is switched off. */
+    private fun applyMirror() {
+        ui.preview.scaleX = if (front && !settings.mirrorSelfie) -1f else 1f
     }
 
     private fun updateFlashLabel() {
@@ -259,8 +280,11 @@ class MainActivity : AppCompatActivity() {
         val file = File(processor.pendingDir, "RDX_$stamp.jpg")
         val portrait = mode == Mode.PROTECT
         val enhance = mode != Mode.NORMAL && settings.aiEnabled
-        camera.takePhoto(file, onSaved = {
+        camera.takePhoto(file, front && settings.mirrorSelfie, onSaved = {
             capturing = false
+            // Show the new shot on the gallery button straight away.
+            runCatching { ThumbnailUtils.createImageThumbnail(file, Size(160, 160), null) }
+                .onSuccess { ui.gallery.setImageBitmap(it) }
             processor.submit(file, portrait, enhance)
         }, onFailed = {
             capturing = false
@@ -273,10 +297,6 @@ class MainActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 var lastNotice: String? = null
                 processor.state.collect { s ->
-                    ui.processingCard.visibility = if (s.pending > 0) View.VISIBLE else View.GONE
-                    ui.processingText.text =
-                        if (s.pending > 1) "${s.message} (${s.pending} photos)" else s.message
-                    ui.processingBar.progress = s.progress
                     if (s.notice != null && s.notice != lastNotice) toast(s.notice)
                     lastNotice = s.notice
                     if (s.lastPhoto != null && s.lastPhoto != shownPhoto) refreshThumbnail()
@@ -302,7 +322,8 @@ class MainActivity : AppCompatActivity() {
     private fun showFocusRing(x: Float, y: Float) {
         ui.focusRing.apply {
             animate().cancel()
-            translationX = ui.preview.left + x - width / 2
+            val shownX = if (ui.preview.scaleX < 0) ui.preview.width - x else x
+            translationX = ui.preview.left + shownX - width / 2
             translationY = ui.preview.top + y - height / 2
             visibility = View.VISIBLE
             alpha = 1f

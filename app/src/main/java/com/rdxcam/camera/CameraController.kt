@@ -143,10 +143,12 @@ class CameraController(
         )
     }
 
-    fun takePhoto(file: File, onSaved: () -> Unit, onFailed: (String) -> Unit) {
+    fun takePhoto(file: File, mirror: Boolean, onSaved: () -> Unit, onFailed: (String) -> Unit) {
         val image = capture ?: return onFailed("Camera not ready")
         image.takePicture(
-            ImageCapture.OutputFileOptions.Builder(file).build(),
+            ImageCapture.OutputFileOptions.Builder(file)
+                .setMetadata(ImageCapture.Metadata().apply { isReversedHorizontal = mirror })
+                .build(),
             ContextCompat.getMainExecutor(view.context),
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(results: ImageCapture.OutputFileResults) = onSaved()

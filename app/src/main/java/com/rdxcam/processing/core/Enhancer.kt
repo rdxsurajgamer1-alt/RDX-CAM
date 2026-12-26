@@ -22,7 +22,7 @@ fun interface SkinMap {
 data class EnhanceParams(
     val denoise: Int,        // luma difference treated as noise (0 disables)
     val sharpen: Float,      // unsharp mask amount
-    val exposure: Boolean
+    val exposure: Float         // 0..1 how much of the automatic lift to apply
 )
 
 fun luma(c: Int): Int =
@@ -74,7 +74,8 @@ object Enhancer {
     ) {
         val w = img.width
         val h = img.height
-        val lut = if (params.exposure) ToneCurve.from(histogram(img)) else ToneCurve.IDENTITY
+        val auto = if (params.exposure > 0f) ToneCurve.from(histogram(img)) else ToneCurve.IDENTITY
+        val lut = IntArray(256) { (it + (auto[it] - it) * params.exposure + 0.5f).toInt() }
         val cap = STRIP + HALO * 2
         val src = IntArray(w * cap)
         val out = IntArray(w * STRIP)

@@ -20,7 +20,7 @@ private fun gray(v: Int) = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
 class ProcessingTest {
     @Test fun flatImageIsUnchanged() {
         val img = ArrayImage(40, 300, IntArray(40 * 300) { gray(128) })
-        Enhancer.enhance(img, EnhanceParams(8, 0.6f, true))
+        Enhancer.enhance(img, EnhanceParams(8, 0.6f, 1f))
         assertTrue(img.px.all { it == gray(128) })
     }
 
@@ -29,14 +29,14 @@ class ProcessingTest {
         val img = ArrayImage(64, 300, IntArray(64 * 300) { gray(128 + rnd.nextInt(-5, 6)) })
         fun error() = img.px.sumOf { abs(luma(it) - 128) }
         val before = error()
-        Enhancer.enhance(img, EnhanceParams(12, 0.3f, false))
+        Enhancer.enhance(img, EnhanceParams(12, 0.3f, 0f))
         assertTrue(error() < before * 0.7)
     }
 
     @Test fun stripsLeaveNoSeams() {
         // A vertical gradient pattern that repeats across strip borders must give identical rows.
         val img = ArrayImage(32, 400, IntArray(32 * 400) { gray(if ((it / 32) % 2 == 0) 90 else 150) })
-        Enhancer.enhance(img, EnhanceParams(8, 0.6f, false))
+        Enhancer.enhance(img, EnhanceParams(8, 0.6f, 0f))
         for (y in 2 until 396 step 2) assertEquals(img.px[2 * 32], img.px[y * 32])
     }
 
@@ -59,5 +59,15 @@ class ProcessingTest {
         PortraitBlur.composite(img, PortraitBlur.blurBackground(src, alpha, 6), alpha)
         assertEquals(src[60 * w + 60], img.px[60 * w + 60])
         assertTrue(abs(luma(img.px[10 * w + 10]) - 130) < 25)
+    }
+
+    @Test fun smoothingRemovesSpotsOnSkinOnly() {
+        val w = 160
+        val h = 160
+        val src = IntArray(w * h) { gray(if (it % w % 40 in 18..21 && it / w % 40 in 18..21) 140 else 170) }
+        val img = ArrayImage(w, h, src.copyOf())
+        Retouch.apply(img, src, w, h, SkinMap { u, _ -> if (u < 0.5f) 1f else 0f }, 1f, 0f)
+        assertTrue(luma(img.px[60 * w + 20]) > 155)
+        assertEquals(src[60 * w + 140], img.px[60 * w + 140])
     }
 }

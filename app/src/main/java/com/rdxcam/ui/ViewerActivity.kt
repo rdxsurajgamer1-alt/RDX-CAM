@@ -10,6 +10,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.rdxcam.R
+import com.rdxcam.RdxApp
 import com.rdxcam.data.Photo
 import com.rdxcam.data.PhotoStore
 import com.rdxcam.databinding.ActivityViewerBinding
@@ -31,6 +32,16 @@ class ViewerActivity : AppCompatActivity() {
         ui.share.setOnClickListener { share() }
         ui.delete.setOnClickListener { confirmDelete() }
         load()
+        // Reload when the enhanced version of this shot is ready.
+        lifecycleScope.launch {
+            var wasBusy = false
+            (application as RdxApp).processor.state.collect { s ->
+                val busy = s.jobs.any { it.id == intent.getStringExtra("shot") }
+                if (wasBusy && !busy) load()
+                wasBusy = busy
+                title = if (busy) "Enhancing…" else getString(R.string.app_name)
+            }
+        }
     }
 
     private fun load() {
