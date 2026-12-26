@@ -23,8 +23,10 @@ object Retouch {
         val deltas = Array(3) { Plane(w, h) }
 
         if (smooth > 0f && skin != null) {
-            val r = maxOf(3, maxOf(w, h) / 140)
-            val level = 0.03f + 0.08f * smooth
+            val r = maxOf(3, maxOf(w, h) / 220)
+            val level = 0.025f + 0.05f * smooth
+            // Blemishes are small differences. Larger ones are facial features and are kept.
+            val limit = 10f + 30f * smooth
             val eps = level * level
             val meanY = PortraitBlur.boxBlur(y, w, h, r)
             val squares = PortraitBlur.boxBlur(FloatArray(n) { y[it] * y[it] }, w, h, r)
@@ -41,7 +43,9 @@ object Retouch {
                 val mb = PortraitBlur.boxBlur(b, w, h, r)
                 for (i in 0 until n) {
                     val q = ma[i] * y[i] + mb[i]
-                    deltas[c].data[i] = (q - p[i]) * 255f * skinAt[i] * smooth
+                    val change = (q - p[i]) * 255f
+                    val feature = ((abs(change) - limit) / limit).coerceIn(0f, 1f)
+                    deltas[c].data[i] = change * (1f - feature) * skinAt[i] * smooth
                 }
             }
         }

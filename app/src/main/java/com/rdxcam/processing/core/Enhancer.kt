@@ -52,7 +52,7 @@ object ToneCurve {
 }
 
 object Enhancer {
-    private const val HALO = 2
+    private const val HALO = 4
     private const val STRIP = 128
 
     fun histogram(img: PixelRows, step: Int = 8): IntArray {
@@ -96,6 +96,10 @@ object Enhancer {
             fresh.copyInto(src, w * top)
             for (i in 0 until w * total) ys[i] = luma(src[i])
             denoise(ys, clean, w, total, params.denoise)
+            if (params.denoise >= 10) {
+                clean.copyInto(ys, 0, 0, w * total)
+                denoise(ys, clean, w, total, params.denoise * 3 / 4)
+            }
             aboveRows = minOf(HALO, rows)
             src.copyInto(above, 0, w * (top + rows - aboveRows), w * (top + rows))
             for (y in 0 until rows) {

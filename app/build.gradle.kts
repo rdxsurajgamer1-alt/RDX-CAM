@@ -19,8 +19,8 @@ android {
         applicationId = "com.rdxcam"
         minSdk = 29
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 5
+        versionName = "1.4.0"
         // Phones only; leaves out emulator libraries and shrinks the APK.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
@@ -65,22 +65,41 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("com.google.mediapipe:tasks-vision:0.10.29")
 
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
+
     testImplementation("junit:junit:4.13.2")
 }
 
-// Fetches the Apache-2.0 segmentation model once, at build time. The app itself has no internet.
-val downloadModel by tasks.registering {
-    val target = layout.projectDirectory.file("src/main/assets/selfie_multiclass_256x256.tflite").asFile
-    val url = "https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Multiclass" +
-        "/resolve/main/selfie_multiclass_256x256.tflite"
-    outputs.file(target)
-    onlyIf { !target.exists() || target.length() != 16_371_837L }
+// Fetches the models once, at build time. The app itself has no internet access.
+val downloadModels by tasks.registering {
+    val assets = layout.projectDirectory.dir("src/main/assets").asFile
+    // file name, URL, exact size
+    val models = listOf(
+        Triple(
+            "selfie_multiclass_256x256.tflite", // Apache-2.0
+            "https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Multiclass" +
+                "/resolve/main/selfie_multiclass_256x256.tflite",
+            16_371_837L
+        ),
+        Triple(
+            "realesr-general-x4v3.onnx", // BSD-3-Clause, Real-ESRGAN by Xintao Wang
+            "https://huggingface.co/gagni/real-esrgan-general-x4v3-onnx" +
+                "/resolve/main/realesr-general-x4v3.onnx",
+            4_876_654L
+        )
+    )
+    outputs.files(models.map { File(assets, it.first) })
     doLast {
-        target.parentFile.mkdirs()
-        URI(url).toURL().openStream().use { input ->
-            target.outputStream().use { input.copyTo(it) }
+        assets.mkdirs()
+        models.forEach { (name, url, size) ->
+            val target = File(assets, name)
+            if (target.length() != size) {
+                URI(url).toURL().openStream().use { input ->
+                    target.outputStream().use { input.copyTo(it) }
+                }
+            }
+            check(target.length() == size) { "Model download incomplete or changed: $url" }
         }
-        check(target.length() == 16_371_837L) { "Model download incomplete or changed: $url" }
     }
 }
-tasks.named("preBuild") { dependsOn(downloadModel) }
+tasks.named("preBuild") { dependsOn(downloadModels) }

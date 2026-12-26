@@ -5,3 +5,4 @@ local.properties
 *.jks
 keystore.properties
 app/src/main/assets/*.tflite
+app/src/main/assets/*.onnx

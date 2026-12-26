@@ -40,4 +40,9 @@
   <string name="smooth">Face smooth</string>
   <string name="bright">Brightness</string>
   <string name="blur_short">Blur</string>
+  <string name="auto_ai">Auto AI</string>
+  <string name="noise">Noise clean</string>
+  <string name="color_mode">COLOR</string>
+  <string name="colors">Colours</string>
+  <string name="edit_colors">🎨 Edit colours</string>
 </resources>

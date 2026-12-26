@@ -20,12 +20,23 @@ class Settings(context: Context) {
         get() = p.getInt("hd", 70)
         set(v) = p.edit().putInt("hd", v).apply()
     var smooth: Int
-        get() = p.getInt("smooth", 45)
+        get() = p.getInt("smooth", 30)
         set(v) = p.edit().putInt("smooth", v).apply()
     var brightness: Int
         get() = p.getInt("bright", 25)
         set(v) = p.edit().putInt("bright", v).apply()
     /** true: selfie saved like the mirror-style preview. false: preview and photo not mirrored. */
+    var noise: Int
+        get() = p.getInt("noise", 50)
+        set(v) = p.edit().putInt("noise", v).apply()
+    /** The app chooses every value itself and runs the restoration network. */
+    var autoAi: Boolean
+        get() = p.getBoolean("auto", true)
+        set(v) = p.edit().putBoolean("auto", v).apply()
+    /** Saved Color Mix and Color Grading values, used by COLOR mode. */
+    var colorRecipe: String
+        get() = p.getString("color", "") ?: ""
+        set(v) = p.edit().putString("color", v).apply()
     var mirrorSelfie: Boolean
         get() = p.getBoolean("mirror", true)
         set(v) = p.edit().putBoolean("mirror", v).apply()

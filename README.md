@@ -79,7 +79,9 @@ lists them; they remain visible in Samsung Gallery.
 
 `selfie_multiclass_256x256.tflite` (Google MediaPipe, Apache-2.0) is downloaded at build time from
 [Hugging Face](https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Multiclass).
-The app has no internet permission.
+Auto AI also uses `realesr-general-x4v3.onnx` (Real-ESRGAN, copyright Xintao Wang, BSD-3-Clause),
+downloaded from [Hugging Face](https://huggingface.co/gagni/real-esrgan-general-x4v3-onnx) and run
+with ONNX Runtime on the whole photo, followed by a light colour grade. The app has no internet permission.
 
 ## Phone test checklist
 

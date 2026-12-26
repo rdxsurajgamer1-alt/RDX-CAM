@@ -23,6 +23,7 @@ import com.rdxcam.camera.CameraController
 import com.rdxcam.data.PhotoStore
 import com.rdxcam.data.Settings
 import com.rdxcam.databinding.ActivityMainBinding
+import com.rdxcam.processing.core.ColorRecipe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -31,7 +32,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-enum class Mode { PHOTO, PROTECT, NORMAL, FRONT }
+enum class Mode { PHOTO, PROTECT, NORMAL, FRONT, COLOR }
 
 class MainActivity : AppCompatActivity() {
     private lateinit var ui: ActivityMainBinding
@@ -109,6 +110,9 @@ class MainActivity : AppCompatActivity() {
         ui.hdBar.progress = settings.hd
         ui.smoothBar.progress = settings.smooth
         ui.brightBar.progress = settings.brightness
+        ui.noiseBar.progress = settings.noise
+        ui.autoAi.isChecked = settings.autoAi
+        ui.manual.visibility = if (settings.autoAi) View.GONE else View.VISIBLE
         applyMirror()
         updateFlashLabel()
         refreshThumbnail()
@@ -177,7 +181,8 @@ class MainActivity : AppCompatActivity() {
         ui.zoom2.setOnClickListener { setZoom(2f) }
         listOf(
             ui.modePhoto to Mode.PHOTO, ui.modeProtect to Mode.PROTECT,
-            ui.modeNormal to Mode.NORMAL, ui.modeFront to Mode.FRONT
+            ui.modeNormal to Mode.NORMAL, ui.modeFront to Mode.FRONT,
+            ui.modeColor to Mode.COLOR
         ).forEach { (button, target) -> button.setOnClickListener { select(target) } }
 
         ui.exposureBar.onChange { camera.setExposure(it + camera.exposureRange.first) }
@@ -185,6 +190,14 @@ class MainActivity : AppCompatActivity() {
         ui.hdBar.onChange { settings.hd = it }
         ui.smoothBar.onChange { settings.smooth = it }
         ui.brightBar.onChange { settings.brightness = it }
+        ui.noiseBar.onChange { settings.noise = it }
+        ui.autoAi.setOnCheckedChangeListener { _, on ->
+            settings.autoAi = on
+            ui.manual.visibility = if (on) View.GONE else View.VISIBLE
+        }
+        ui.editColors.setOnClickListener {
+            startActivity(Intent(this, ColorActivity::class.java))
+        }
         ui.magic.setOnClickListener {
             panelOpen = !panelOpen
             updateModeUi()
@@ -211,7 +224,7 @@ class MainActivity : AppCompatActivity() {
     private fun select(target: Mode) {
         val wantFront = when (target) {
             Mode.FRONT -> true
-            Mode.PROTECT -> front
+            Mode.PROTECT, Mode.COLOR -> front
             else -> false
         }
         mode = target
@@ -242,11 +255,13 @@ class MainActivity : AppCompatActivity() {
     private fun updateModeUi() {
         listOf(
             ui.modePhoto to Mode.PHOTO, ui.modeProtect to Mode.PROTECT,
-            ui.modeNormal to Mode.NORMAL, ui.modeFront to Mode.FRONT
+            ui.modeNormal to Mode.NORMAL, ui.modeFront to Mode.FRONT,
+            ui.modeColor to Mode.COLOR
         ).forEach { (button, m) ->
             button.setTextColor(if (m == mode) Color.rgb(255, 204, 0) else Color.WHITE)
         }
         val editable = mode != Mode.NORMAL
+        ui.editColors.visibility = if (mode == Mode.COLOR) View.VISIBLE else View.GONE
         ui.magic.visibility = if (editable) View.VISIBLE else View.GONE
         ui.panel.visibility = if (editable && panelOpen) View.VISIBLE else View.GONE
         ui.blurRow.visibility = if (mode == Mode.PROTECT) View.VISIBLE else View.GONE
@@ -280,12 +295,14 @@ class MainActivity : AppCompatActivity() {
         val file = File(processor.pendingDir, "RDX_$stamp.jpg")
         val portrait = mode == Mode.PROTECT
         val enhance = mode != Mode.NORMAL && settings.aiEnabled
+        val color = if (mode != Mode.COLOR) null else
+            ColorRecipe.decode(settings.colorRecipe).takeUnless { it.isNeutral }
         camera.takePhoto(file, front && settings.mirrorSelfie, onSaved = {
             capturing = false
             // Show the new shot on the gallery button straight away.
             runCatching { ThumbnailUtils.createImageThumbnail(file, Size(160, 160), null) }
                 .onSuccess { ui.gallery.setImageBitmap(it) }
-            processor.submit(file, portrait, enhance)
+            processor.submit(file, portrait, enhance, color)
         }, onFailed = {
             capturing = false
             toast(it)
