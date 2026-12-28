@@ -19,8 +19,8 @@ android {
         applicationId = "com.rdxcam"
         minSdk = 29
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.4.0"
+        versionCode = 7
+        versionName = "2.1.0"
         // Phones only; leaves out emulator libraries and shrinks the APK.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
@@ -65,12 +65,15 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("com.google.mediapipe:tasks-vision:0.10.29")
 
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
+    implementation("androidx.camera:camera-video:$camera")
+    implementation("androidx.camera.media3:media3-effect:1.0.0-alpha04")
+    implementation("androidx.media3:media3-effect:1.8.0")
+    implementation("androidx.media3:media3-common:1.8.0")
 
     testImplementation("junit:junit:4.13.2")
 }
 
-// Fetches the models once, at build time. The app itself has no internet access.
+// Fetches the models once, at build time. 
 val downloadModels by tasks.registering {
     val assets = layout.projectDirectory.dir("src/main/assets").asFile
     // file name, URL, exact size
@@ -80,12 +83,6 @@ val downloadModels by tasks.registering {
             "https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Multiclass" +
                 "/resolve/main/selfie_multiclass_256x256.tflite",
             16_371_837L
-        ),
-        Triple(
-            "realesr-general-x4v3.onnx", // BSD-3-Clause, Real-ESRGAN by Xintao Wang
-            "https://huggingface.co/gagni/real-esrgan-general-x4v3-onnx" +
-                "/resolve/main/realesr-general-x4v3.onnx",
-            4_876_654L
         )
     )
     outputs.files(models.map { File(assets, it.first) })

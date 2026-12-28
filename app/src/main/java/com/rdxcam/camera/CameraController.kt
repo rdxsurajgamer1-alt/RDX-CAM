@@ -1,6 +1,10 @@
 package com.rdxcam.camera
 
+import android.annotation.SuppressLint
+import android.content.ContentValues
 import android.hardware.camera2.CameraCharacteristics
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.Size
 import android.view.Surface
 import androidx.annotation.OptIn
@@ -11,9 +15,14 @@ import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.media3.effect.Media3Effect
+import androidx.camera.video.*
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import androidx.media3.effect.SingleColorLut
+import com.rdxcam.processing.core.ColorEdit
+import com.rdxcam.processing.core.ColorRecipe
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.math.sqrt
@@ -34,16 +43,26 @@ class CameraController(
         set(value) {
             field = value
             capture?.targetRotation = value
+            if (recording == null) videoCapture?.targetRotation = value
         }
 
-    fun start(front: Boolean, megapixels: Int, flashMode: Int, onReady: () -> Unit) {
+    private var videoCapture: VideoCapture<Recorder>? = null
+    private var colorEffect: Media3Effect? = null
+    private var recording: Recording? = null
+    val isRecording get() = recording != null
+
+    fun start(
+        front: Boolean, megapixels: Int, flashMode: Int,
+        video: Boolean, mirror: Boolean, recipe: ColorRecipe, onReady: () -> Unit
+    ) {
         val context = view.context
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
             try {
                 val p = future.get()
                 provider = p
-                bind(p, front, megapixels, flashMode)
+                if (video) bindVideo(p, front, mirror, recipe)
+                else bind(p, front, megapixels, flashMode)
                 onReady()
             } catch (e: Exception) {
                 onError("Camera unavailable: ${e.message}")
@@ -52,10 +71,7 @@ class CameraController(
     }
 
     private fun bind(p: ProcessCameraProvider, front: Boolean, megapixels: Int, flash: Int) {
-        var selector = if (front) CameraSelector.DEFAULT_FRONT_CAMERA
-        else CameraSelector.DEFAULT_BACK_CAMERA
-        if (!p.hasCamera(selector)) selector =
-            if (front) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
+        val selector = selector(p, front)
 
         // CameraX only offers sizes the device reports, and falls back to the closest one.
         val strategy = if (megapixels == 0) ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY else {
@@ -84,13 +100,107 @@ class CameraController(
             .setTargetRotation(rotation)
             .build()
 
+        release(p)
+        camera = p.bindToLifecycle(owner, selector, preview, image).also { watch(it) }
+        capture = image
+    }
+
+    private fun selector(p: ProcessCameraProvider, front: Boolean): CameraSelector {
+        val wanted = if (front) CameraSelector.DEFAULT_FRONT_CAMERA
+        else CameraSelector.DEFAULT_BACK_CAMERA
+        return if (p.hasCamera(wanted)) wanted
+        else if (front) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
+    }
+
+    private fun release(p: ProcessCameraProvider) {
         p.unbindAll()
-        camera = p.bindToLifecycle(owner, selector, preview, image).also { cam ->
-            cam.cameraInfo.cameraState.observe(owner) { state ->
-                state.error?.let { onError("Camera error ${it.code}. Close other camera apps.") }
+        colorEffect?.close()
+        colorEffect = null
+        capture = null
+        videoCapture = null
+    }
+
+    private fun watch(cam: Camera) {
+        cam.cameraInfo.cameraState.observe(owner) { state ->
+            state.error?.let { onError("Camera error ${it.code}. Close other camera apps.") }
+        }
+    }
+
+    /** Preview and recording both pass through the colour table, so changes are seen live. */
+    private fun bindVideo(p: ProcessCameraProvider, front: Boolean, mirror: Boolean, recipe: ColorRecipe) {
+        val context = view.context
+        release(p)
+        val preview = Preview.Builder().build()
+        preview.setSurfaceProvider(view.surfaceProvider)
+        val recorder = Recorder.Builder()
+            .setQualitySelector(
+                QualitySelector.from(
+                    Quality.FHD, FallbackStrategy.lowerQualityOrHigherThan(Quality.FHD)
+                )
+            )
+            .build()
+        val video = VideoCapture.Builder(recorder)
+            .setMirrorMode(
+                if (mirror) MirrorMode.MIRROR_MODE_ON_FRONT_ONLY else MirrorMode.MIRROR_MODE_OFF
+            )
+            .setTargetRotation(rotation)
+            .build()
+        val effect = Media3Effect(
+            context,
+            CameraEffect.PREVIEW or CameraEffect.VIDEO_CAPTURE,
+            ContextCompat.getMainExecutor(context)
+        ) { onError("Live colour failed: ${it.message}") }
+        colorEffect = effect
+        setColor(recipe)
+        val group = UseCaseGroup.Builder()
+            .addUseCase(preview)
+            .addUseCase(video)
+            .addEffect(effect)
+            .build()
+        camera = p.bindToLifecycle(owner, selector(p, front), group).also { watch(it) }
+        videoCapture = video
+    }
+
+    fun setColor(recipe: ColorRecipe) {
+        val effect = colorEffect ?: return
+        runCatching {
+            effect.setEffects(listOf(SingleColorLut.createFromCube(ColorEdit.cube(recipe))))
+        }.onFailure { onError("Live colour failed: ${it.message}") }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun startRecording(
+        name: String, audio: Boolean, onTime: (Long) -> Unit, onDone: (String) -> Unit
+    ) {
+        val video = videoCapture ?: return onDone("Camera not ready")
+        val context = view.context
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, name)
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/RDX CAM")
+        }
+        val options = MediaStoreOutputOptions.Builder(
+            context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        ).setContentValues(values).build()
+        var pending = video.output.prepareRecording(context, options)
+        if (audio) pending = pending.withAudioEnabled()
+        recording = pending.start(ContextCompat.getMainExecutor(context)) { event ->
+            if (event is VideoRecordEvent.Status) {
+                onTime(event.recordingStats.recordedDurationNanos / 1_000_000_000)
+            } else if (event is VideoRecordEvent.Finalize) {
+                recording = null
+                val saved = !event.hasError() ||
+                    event.error == VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE
+                onDone(
+                    if (saved) "Video saved in Movies/RDX CAM"
+                    else "Recording failed (error ${event.error})"
+                )
             }
         }
-        capture = image
+    }
+
+    fun stopRecording() {
+        recording?.stop()
     }
 
     val hasFlash get() = camera?.cameraInfo?.hasFlashUnit() == true

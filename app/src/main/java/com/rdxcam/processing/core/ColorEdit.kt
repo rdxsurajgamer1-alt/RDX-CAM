@@ -114,6 +114,16 @@ object ColorEdit {
         }
     }
 
+    /** The recipe as an [n] x [n] x [n] lookup table, indexed red, green, blue (used for live video). */
+    fun cube(recipe: ColorRecipe, n: Int = 33): Array<Array<IntArray>> {
+        fun level(i: Int) = i * 255 / (n - 1)
+        val px = IntArray(n * n * n) {
+            (0xFF shl 24) or (level(it / (n * n)) shl 16) or (level(it / n % n) shl 8) or level(it % n)
+        }
+        if (!recipe.isNeutral) transform(px, recipe)
+        return Array(n) { r -> Array(n) { g -> px.copyOfRange(r * n * n + g * n, r * n * n + g * n + n) } }
+    }
+
     /** HSL to ARGB. */
     fun rgb(h: Float, s: Float, l: Float): Int {
         val a = s * minOf(l, 1 - l)

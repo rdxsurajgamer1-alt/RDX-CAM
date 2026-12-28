@@ -3,8 +3,10 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.CAMERA" />
-    <!-- Photos never leave the phone: strip internet access even if a library asks for it. -->
+    <!-- Free route only: the Gemini app does the network work, this app stays offline. -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" />
 
     <application
@@ -26,7 +28,7 @@
         </activity>
         <activity android:name=".ui.GalleryActivity" android:label="@string/gallery" />
         <activity android:name=".ui.ViewerActivity" />
-        <activity android:name=".ui.ColorActivity" android:screenOrientation="portrait" />
+        <activity android:name=".ui.AiActivity" />
         <activity android:name=".ui.SettingsActivity" android:label="@string/settings" />
     </application>
 </manifest>

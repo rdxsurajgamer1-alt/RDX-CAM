@@ -21,17 +21,6 @@ The Android app has **not** yet been compiled, and nothing has been tested on a 
 | data/PhotoStore.kt, Settings.kt | Gallery storage and preferences |
 | ui/ | Camera, gallery, comparison and settings screens |
 
-## What to expect
-
-- **AI:** a neural network finds the person and skin. Enhancement itself is conventional image
-  processing: no face generation, reshaping or beautification. It cannot invent lost detail and
-  will not match Samsung's multi-frame processing, especially at night.
-- **2X:** a digital crop unless the phone reports a telephoto lens (the A17 5G has none).
-- **Protect mode:** the preview is not blurred; blur is applied to the saved photo.
-  The model works best on people at selfie to half-body distance. Check hair edges.
-- **Resolution:** processing is capped at about 13 MP to limit memory.
-- **NNAPI:** not used, as Android 15 deprecated it.
-
 ## Get an APK without a computer (GitHub)
 
 1. On github.com create a repository, then upload `RDX-CAM.zip` with **Add file > Upload files**.
@@ -75,13 +64,17 @@ GitHub debug builds are signed with a new key on each run, so uninstall the old 
 installing a newer one. Photos stay in Pictures/RDX CAM, but the reinstalled app no longer
 lists them; they remain visible in Samsung Gallery.
 
+## Modes
+
+VIDEO (live Color Mix and Color Grading, saved to Movies/RDX CAM), PHOTO (light clean-up),
+PROTECT (background blur only), AI (prompt based), NORMAL, FRONT.
+
 ## Model and privacy
 
 `selfie_multiclass_256x256.tflite` (Google MediaPipe, Apache-2.0) is downloaded at build time from
 [Hugging Face](https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Multiclass).
-Auto AI also uses `realesr-general-x4v3.onnx` (Real-ESRGAN, copyright Xintao Wang, BSD-3-Clause),
-downloaded from [Hugging Face](https://huggingface.co/gagni/real-esrgan-general-x4v3-onnx) and run
-with ONNX Runtime on the whole photo, followed by a light colour grade. The app has no internet permission.
+AI mode is the only part that sends a photo off the phone, and only when you press a button:
+to the free Gemini app. RDX CAM itself has no internet permission.
 
 ## Phone test checklist
 

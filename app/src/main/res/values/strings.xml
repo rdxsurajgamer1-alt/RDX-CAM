@@ -20,12 +20,10 @@
   <string name="shutter">Take photo</string>
   <string name="permission">RDX CAM needs camera access to show the preview and take photos.</string>
   <string name="open_settings">Open app settings</string>
-  <string name="protect_hint">Background blur is applied after capture</string>
   <string name="no_photos">No photos yet</string>
   <string name="compare_hint">Drag to compare</string>
-  <string name="ai">AI auto enhancement</string>
+  <string name="ai">Light auto clean-up in Photo mode</string>
   <string name="original">Save original photo</string>
-  <string name="strong">Stronger noise reduction and sharpening</string>
   <string name="gpu">Use GPU for segmentation</string>
   <string name="blur">Portrait blur strength</string>
   <string name="quality">Photo quality</string>
@@ -35,14 +33,11 @@
   <string-array name="resolution_names"><item>Largest available</item><item>About 12 MP</item><item>About 8 MP</item><item>About 5 MP</item></string-array>
   <string-array name="flash_names"><item>Auto</item><item>On</item><item>Off</item></string-array>
   <string name="mirror">Mirror selfie (save as seen)</string>
-  <string name="magic">✨</string>
-  <string name="hd">HD</string>
-  <string name="smooth">Face smooth</string>
-  <string name="bright">Brightness</string>
   <string name="blur_short">Blur</string>
-  <string name="auto_ai">Auto AI</string>
-  <string name="noise">Noise clean</string>
-  <string name="color_mode">COLOR</string>
-  <string name="colors">Colours</string>
-  <string name="edit_colors">🎨 Edit colours</string>
+  <string name="video">VIDEO</string>
+  <string name="ai_mode">AI</string>
+  <string name="colour_panel">🎨 Colour (show / hide)</string>
+  <string name="record">Start or stop recording</string>
+  <string name="api_key">Gemini API key (only for AI mode in app)</string>
+  <string name="api_key_hint">Paste your key here</string>
 </resources>

@@ -31,11 +31,12 @@ class ViewerActivity : AppCompatActivity() {
         store = PhotoStore(this)
         ui.share.setOnClickListener { share() }
         ui.delete.setOnClickListener { confirmDelete() }
-        ui.colors.setOnClickListener {
+        ui.createAi.setOnClickListener {
             val photo = versions.firstOrNull { it.isEnhanced } ?: versions.firstOrNull()
-            if (photo != null) {
-                startActivity(Intent(this, ColorActivity::class.java).setData(photo.uri))
-            }
+            if (photo != null) startActivity(
+                Intent(this, AiActivity::class.java)
+                    .setData(photo.uri).putExtra("shot", photo.shotId)
+            )
         }
         load()
         // Reload when the enhanced version of this shot is ready.

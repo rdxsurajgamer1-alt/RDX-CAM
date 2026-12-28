@@ -3,6 +3,7 @@ package com.rdxcam.ui
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.media.ThumbnailUtils
@@ -23,7 +24,6 @@ import com.rdxcam.camera.CameraController
 import com.rdxcam.data.PhotoStore
 import com.rdxcam.data.Settings
 import com.rdxcam.databinding.ActivityMainBinding
-import com.rdxcam.processing.core.ColorRecipe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -32,7 +32,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-enum class Mode { PHOTO, PROTECT, NORMAL, FRONT, COLOR }
+enum class Mode { VIDEO, PHOTO, PROTECT, AI, NORMAL, FRONT }
 
 class MainActivity : AppCompatActivity() {
     private lateinit var ui: ActivityMainBinding
@@ -44,13 +44,19 @@ class MainActivity : AppCompatActivity() {
     private var front = false
     private var zoom = 1f
     private var capturing = false
-    private var panelOpen = false
+    private var panelOpen = true
+    private var boundVideo = false
     private var shownPhoto: Uri? = null
     private var boundMegapixels = 0
 
     private val permission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) startCamera() else ui.permissionPanel.visibility = View.VISIBLE
+        }
+
+    private val microphone =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (!granted) toast("Videos will be recorded without sound.")
         }
 
     private val orientation by lazy {
@@ -107,15 +113,14 @@ class MainActivity : AppCompatActivity() {
             else camera.setFlash(settings.flashMode)
         }
         ui.blurBar.progress = settings.blurStrength
-        ui.hdBar.progress = settings.hd
-        ui.smoothBar.progress = settings.smooth
-        ui.brightBar.progress = settings.brightness
-        ui.noiseBar.progress = settings.noise
-        ui.autoAi.isChecked = settings.autoAi
-        ui.manual.visibility = if (settings.autoAi) View.GONE else View.VISIBLE
         applyMirror()
         updateFlashLabel()
         refreshThumbnail()
+    }
+
+    override fun onPause() {
+        camera.stopRecording()
+        super.onPause()
     }
 
     override fun onStop() {
@@ -132,7 +137,11 @@ class MainActivity : AppCompatActivity() {
         applyMirror()
         ui.shutter.isEnabled = false
         boundMegapixels = settings.megapixels
-        camera.start(front, settings.megapixels, settings.flashMode) {
+        boundVideo = mode == Mode.VIDEO
+        camera.start(
+            front, settings.megapixels, settings.flashMode,
+            boundVideo, settings.mirrorSelfie, ui.colorPanel.recipe
+        ) {
             ui.shutter.isEnabled = true
             // Zoom state arrives shortly after binding.
             ui.preview.postDelayed({
@@ -140,7 +149,8 @@ class MainActivity : AppCompatActivity() {
                 updateZoomUi()
             }, 250)
             val range = camera.exposureRange
-            ui.exposureBar.visibility = if (range.first < range.last) View.VISIBLE else View.GONE
+            ui.exposureBar.visibility =
+                if (range.first < range.last && !boundVideo) View.VISIBLE else View.GONE
             ui.exposureBar.max = range.last - range.first
             ui.exposureBar.progress = -range.first
             updateFlashLabel()
@@ -180,25 +190,13 @@ class MainActivity : AppCompatActivity() {
         ui.zoom1.setOnClickListener { setZoom(1f) }
         ui.zoom2.setOnClickListener { setZoom(2f) }
         listOf(
-            ui.modePhoto to Mode.PHOTO, ui.modeProtect to Mode.PROTECT,
-            ui.modeNormal to Mode.NORMAL, ui.modeFront to Mode.FRONT,
-            ui.modeColor to Mode.COLOR
+            *modeButtons().toTypedArray()
         ).forEach { (button, target) -> button.setOnClickListener { select(target) } }
 
         ui.exposureBar.onChange { camera.setExposure(it + camera.exposureRange.first) }
         ui.blurBar.onChange { settings.blurStrength = it }
-        ui.hdBar.onChange { settings.hd = it }
-        ui.smoothBar.onChange { settings.smooth = it }
-        ui.brightBar.onChange { settings.brightness = it }
-        ui.noiseBar.onChange { settings.noise = it }
-        ui.autoAi.setOnCheckedChangeListener { _, on ->
-            settings.autoAi = on
-            ui.manual.visibility = if (on) View.GONE else View.VISIBLE
-        }
-        ui.editColors.setOnClickListener {
-            startActivity(Intent(this, ColorActivity::class.java))
-        }
-        ui.magic.setOnClickListener {
+        ui.colorPanel.onRecipe = { camera.setColor(it) }
+        ui.colorToggle.setOnClickListener {
             panelOpen = !panelOpen
             updateModeUi()
         }
@@ -221,19 +219,29 @@ class MainActivity : AppCompatActivity() {
         updateModeUi()
     }
 
+    private fun modeButtons() = listOf(
+        ui.modeVideo to Mode.VIDEO, ui.modePhoto to Mode.PHOTO, ui.modeProtect to Mode.PROTECT,
+        ui.modeAi to Mode.AI, ui.modeNormal to Mode.NORMAL, ui.modeFront to Mode.FRONT
+    )
+
     private fun select(target: Mode) {
+        if (camera.isRecording) return toast("Stop recording first.")
         val wantFront = when (target) {
             Mode.FRONT -> true
-            Mode.PROTECT, Mode.COLOR -> front
-            else -> false
+            Mode.NORMAL, Mode.PHOTO -> false
+            else -> front
         }
         mode = target
-        panelOpen = target == Mode.PROTECT
         updateModeUi()
-        if (wantFront != front) {
+        if (target == Mode.VIDEO && ContextCompat.checkSelfPermission(
+                this, Manifest.permission.RECORD_AUDIO
+            ) != PackageManager.PERMISSION_GRANTED
+        ) microphone.launch(Manifest.permission.RECORD_AUDIO)
+        // Video uses a different camera setup from the photo modes.
+        if (wantFront != front || boundVideo != (target == Mode.VIDEO)) {
+            if (wantFront != front) zoom = 1f
             front = wantFront
-            zoom = 1f
-            startCamera()
+            if (hasCameraPermission()) startCamera()
         }
     }
 
@@ -253,18 +261,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateModeUi() {
-        listOf(
-            ui.modePhoto to Mode.PHOTO, ui.modeProtect to Mode.PROTECT,
-            ui.modeNormal to Mode.NORMAL, ui.modeFront to Mode.FRONT,
-            ui.modeColor to Mode.COLOR
-        ).forEach { (button, m) ->
+        modeButtons().forEach { (button, m) ->
             button.setTextColor(if (m == mode) Color.rgb(255, 204, 0) else Color.WHITE)
         }
-        val editable = mode != Mode.NORMAL
-        ui.editColors.visibility = if (mode == Mode.COLOR) View.VISIBLE else View.GONE
-        ui.magic.visibility = if (editable) View.VISIBLE else View.GONE
-        ui.panel.visibility = if (editable && panelOpen) View.VISIBLE else View.GONE
+        val video = mode == Mode.VIDEO
+        ui.colorToggle.visibility = if (video) View.VISIBLE else View.GONE
+        ui.colorScroll.visibility = if (video && panelOpen) View.VISIBLE else View.GONE
         ui.blurRow.visibility = if (mode == Mode.PROTECT) View.VISIBLE else View.GONE
+        ui.flash.visibility = if (video) View.INVISIBLE else View.VISIBLE
+        if (video) ui.exposureBar.visibility = View.GONE
+        ui.shutter.contentDescription = getString(if (video) R.string.record else R.string.shutter)
     }
 
     /** PreviewView mirrors the front camera; flip it back when mirroring is switched off. */
@@ -284,29 +290,73 @@ class MainActivity : AppCompatActivity() {
         ui.flash.alpha = if (camera.hasFlash) 1f else 0.35f
     }
 
+    private fun stamp() = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
+
+    private fun record() {
+        if (camera.isRecording) return camera.stopRecording()
+        // A rotation would restart the screen and cut the recording.
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
+        val audio = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        ui.switchCamera.isEnabled = false
+        ui.recordTime.visibility = View.VISIBLE
+        ui.recordTime.text = "● 00:00"
+        ui.shutter.scaleX = 0.75f
+        ui.shutter.scaleY = 0.75f
+        camera.startRecording("RDX_${stamp()}.mp4", audio, onTime = {
+            ui.recordTime.text = String.format(Locale.US, "● %02d:%02d", it / 60, it % 60)
+        }, onDone = {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+            ui.switchCamera.isEnabled = true
+            ui.recordTime.visibility = View.GONE
+            ui.shutter.scaleX = 1f
+            ui.shutter.scaleY = 1f
+            toast(it)
+        })
+    }
+
     private fun shoot() {
+        if (mode == Mode.VIDEO) return record()
         if (capturing) return
         if (processor.state.value.pending >= 3) return toast("Still processing. Please wait.")
         capturing = true
         ui.shutter.animate().scaleX(0.85f).scaleY(0.85f).setDuration(80).withEndAction {
             ui.shutter.animate().scaleX(1f).scaleY(1f).duration = 120
         }
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
-        val file = File(processor.pendingDir, "RDX_$stamp.jpg")
-        val portrait = mode == Mode.PROTECT
-        val enhance = mode != Mode.NORMAL && settings.aiEnabled
-        val color = if (mode != Mode.COLOR) null else
-            ColorRecipe.decode(settings.colorRecipe).takeUnless { it.isNeutral }
+        val id = "RDX_${stamp()}"
+        val file = File(processor.pendingDir, "$id.jpg")
+        val shotMode = mode
         camera.takePhoto(file, front && settings.mirrorSelfie, onSaved = {
             capturing = false
             // Show the new shot on the gallery button straight away.
             runCatching { ThumbnailUtils.createImageThumbnail(file, Size(160, 160), null) }
                 .onSuccess { ui.gallery.setImageBitmap(it) }
-            processor.submit(file, portrait, enhance, color)
+            if (shotMode == Mode.AI) openAi(file, id)
+            else processor.submit(
+                file,
+                portrait = shotMode == Mode.PROTECT,
+                enhance = shotMode != Mode.NORMAL && shotMode != Mode.PROTECT && settings.aiEnabled
+            )
         }, onFailed = {
             capturing = false
             toast(it)
         })
+    }
+
+    /** AI mode: save the shot, then let the user pick a prompt for it. */
+    private fun openAi(file: File, id: String) {
+        lifecycleScope.launch {
+            val uri = withContext(Dispatchers.IO) {
+                runCatching {
+                    PhotoStore(this@MainActivity).saveFile(file, id + PhotoStore.ORIGINAL)
+                }.getOrNull()?.also { file.delete() }
+            } ?: return@launch toast("Could not save photo. Check free storage.")
+            startActivity(
+                Intent(this@MainActivity, AiActivity::class.java)
+                    .setData(uri).putExtra("shot", id)
+            )
+        }
     }
 
     private fun observeProcessing() {

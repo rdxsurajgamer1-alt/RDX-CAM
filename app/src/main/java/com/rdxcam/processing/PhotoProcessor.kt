@@ -34,11 +34,6 @@ data class ProcessState(
     val pending get() = jobs.size
 }
 
-private class Look(
-    val auto: Boolean, val hd: Float, val smooth: Float, val noise: Float,
-    val brightness: Float, val blur: Int, val color: ColorRecipe? = null
-)
-
 /**
  * Lives in the Application, so work continues across rotation and screen changes.
  * One photo is processed at a time to bound memory use.
@@ -47,7 +42,6 @@ class PhotoProcessor(private val context: Context) {
     private val dispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val segmenter = Segmenter(context)
-    private val restorer = AiRestorer(context)
     private val store = PhotoStore(context)
     private val settings = Settings(context)
     private val _state = MutableStateFlow(ProcessState())
@@ -70,17 +64,10 @@ class PhotoProcessor(private val context: Context) {
         }
     }
 
-    fun submit(file: File, portrait: Boolean, enhance: Boolean, color: ColorRecipe? = null) {
+    fun submit(file: File, portrait: Boolean, enhance: Boolean) {
         val saveOriginal = settings.saveOriginal
-        // Slider values are read now, so later changes do not affect this shot.
-        val look = if (settings.autoAi) {
-            Look(true, 0.5f, 0.3f, 0.6f, 0.6f, 55, color)
-        } else Look(
-            false, settings.hd / 100f, settings.smooth / 100f, settings.noise / 100f,
-            settings.brightness / 100f, settings.blurStrength, color
-        )
         val id = file.nameWithoutExtension
-        val needsProcessing = enhance || portrait || color != null
+        val needsProcessing = enhance || portrait
         _state.update { it.copy(jobs = it.jobs + Job(id, file), notice = null) }
         // The original reaches the gallery at once, even while an earlier shot is processing.
         val saved = scope.async(Dispatchers.IO) {
@@ -97,7 +84,7 @@ class PhotoProcessor(private val context: Context) {
                 original = saved.await()
                 result = original
                 if (needsProcessing) {
-                    result = process(file, id, portrait, enhance, look) { notice = it }
+                    result = process(file, id, portrait, enhance) { notice = it }
                 } else check(original != null)
                 file.delete()
             } catch (t: Throwable) {
@@ -120,104 +107,57 @@ class PhotoProcessor(private val context: Context) {
         }
     }
 
-    /** Saves a colour edited copy of a gallery photo; the source stays untouched. */
-    fun saveColor(source: Uri, shotId: String, color: ColorRecipe) {
-        scope.launch {
-            var notice: String? = null
-            var saved: Uri? = null
-            try {
-                val bitmap = decode(ImageDecoder.createSource(context.contentResolver, source))
-                try {
-                    ColorEdit.apply(BitmapRows(bitmap), color)
-                    val name = "${shotId}_C${System.currentTimeMillis()}${PhotoStore.ENHANCED}"
-                    saved = store.insert(name) {
-                        check(bitmap.compress(Bitmap.CompressFormat.JPEG, settings.jpegQuality, it))
-                    }
-                } finally {
-                    bitmap.recycle()
-                }
-            } catch (t: Throwable) {
-                Log.e("RdxProcessor", "Colour save failed", t)
-                notice = "Could not save the colour copy."
-            }
-            _state.update { it.copy(lastPhoto = saved ?: it.lastPhoto, notice = notice) }
-        }
-    }
-
     private fun step(id: String, progress: Int) = _state.update { s ->
         s.copy(jobs = s.jobs.map { if (it.id == id) it.copy(progress = progress) else it })
     }
 
     private fun process(
-        file: File, id: String, portrait: Boolean, enhance: Boolean, look: Look,
-        notice: (String) -> Unit
+        file: File, id: String, portrait: Boolean, enhance: Boolean, notice: (String) -> Unit
     ): Uri {
         step(id, 5)
         val bitmap = decode(ImageDecoder.createSource(file))
         try {
             val rows = BitmapRows(bitmap)
-            val small = scaled(bitmap, 768)
-            val masks = try {
-                segmenter.segment(small, settings.useGpu)
-            } catch (t: Throwable) {
-                Log.e("RdxProcessor", "Segmentation failed", t)
-                if (portrait) notice("Segmentation unavailable: no blur applied.")
-                null
-            } finally {
-                if (small !== bitmap) small.recycle()
-            }
-
-            if (enhance) {
+            // Protect mode only blurs the background; Photo mode only does a light clean-up.
+            if (portrait) {
+                step(id, 25)
+                val small = scaled(bitmap, 768)
+                val masks = try {
+                    segmenter.segment(small, settings.useGpu)
+                } catch (t: Throwable) {
+                    Log.e("RdxProcessor", "Segmentation failed", t)
+                    notice("Segmentation unavailable: no blur applied.")
+                    null
+                } finally {
+                    if (small !== bitmap) small.recycle()
+                }
+                if (masks != null) {
+                    val person = masks.person
+                    val coverage = person.data.count { it > 0.5f }.toFloat() / person.data.size
+                    if (coverage < 0.03f) {
+                        notice("No person found: background not blurred.")
+                    } else {
+                        step(id, 60)
+                        blur(bitmap, rows, person, settings.blurStrength)
+                    }
+                }
+            } else if (enhance) {
                 step(id, 25)
                 val iso = ExifInterface(file)
                     .getAttributeInt(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, 100)
-                val strong = settings.strongProcessing && !look.auto
-                val base = when {
-                    iso >= 1600 -> 10
-                    iso >= 800 -> 7
-                    iso >= 300 -> 4
-                    else -> 1
+                val denoise = when {
+                    iso >= 1600 -> 14
+                    iso >= 800 -> 10
+                    iso >= 300 -> 7
+                    else -> 4
                 }
-                val denoise = base + (look.noise * 16).roundToInt() + if (strong) 3 else 0
-                // The network sharpens in auto mode, so avoid sharpening twice.
-                val sharpen = (if (look.auto || iso >= 800) 0.3f else 0.35f + 0.9f * look.hd) *
-                    if (strong) 1.3f else 1f
-                val skin = masks?.skin?.let { m -> SkinMap { u, v -> m.sample(u, v) } }
-                Enhancer.enhance(rows, EnhanceParams(denoise, sharpen, look.brightness), skin) {
-                    step(id, 25 + (it * 30).toInt())
-                }
-                step(id, 60)
-                val small = scaled(bitmap, RETOUCH_SIDE)
-                val px = IntArray(small.width * small.height)
-                small.getPixels(px, 0, small.width, 0, 0, small.width, small.height)
-                val sw = small.width
-                val sh = small.height
-                if (small !== bitmap) small.recycle()
-                Retouch.apply(rows, px, sw, sh, skin, look.smooth, look.hd)
-                if (look.auto) {
-                    try {
-                        restorer.restore(bitmap) { step(id, 60 + (it * 28).toInt()) }
-                    } catch (t: Throwable) {
-                        Log.e("RdxProcessor", "AI restoration failed", t)
-                        notice("AI model could not run. Basic enhancement applied.")
-                    }
-                    ColorGrade.apply(rows, 1f)
+                val sharpen = if (iso >= 800) 0.3f else 0.55f
+                Enhancer.enhance(rows, EnhanceParams(denoise, sharpen, 0.4f)) {
+                    step(id, 25 + (it * 60).toInt())
                 }
             }
 
-            if (portrait && masks != null) {
-                val person = masks.person
-                val coverage = person.data.count { it > 0.5f }.toFloat() / person.data.size
-                if (coverage < 0.03f) {
-                    notice("No person found: background not blurred.")
-                } else {
-                    step(id, 90)
-                    blur(bitmap, rows, person, look.blur)
-                }
-            }
-
-            step(id, 95)
-            look.color?.let { ColorEdit.apply(rows, it) }
+            step(id, 90)
             val uri = store.insert(id + PhotoStore.ENHANCED) {
                 check(bitmap.compress(Bitmap.CompressFormat.JPEG, settings.jpegQuality, it))
             }
@@ -277,6 +217,5 @@ class PhotoProcessor(private val context: Context) {
     private companion object {
         const val MAX_PIXELS = 13_000_000L
         const val BLUR_SIDE = 1440
-        const val RETOUCH_SIDE = 1600
     }
 }

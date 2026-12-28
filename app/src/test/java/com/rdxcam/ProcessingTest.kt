@@ -61,41 +61,6 @@ class ProcessingTest {
         assertTrue(abs(luma(img.px[10 * w + 10]) - 130) < 25)
     }
 
-    @Test fun smoothingRemovesSpotsOnSkinOnly() {
-        val w = 160
-        val h = 160
-        val src = IntArray(w * h) { gray(if (it % w % 40 in 18..20 && it / w % 40 in 18..20) 140 else 170) }
-        val img = ArrayImage(w, h, src.copyOf())
-        Retouch.apply(img, src, w, h, SkinMap { u, _ -> if (u < 0.5f) 1f else 0f }, 1f, 0f)
-        assertTrue(luma(img.px[60 * w + 20]) > 155)
-        assertEquals(src[60 * w + 140], img.px[60 * w + 140])
-    }
-
-    @Test fun tilesJoinWithoutSeams() {
-        val w = 250
-        val h = 130
-        val src = IntArray(w * h) { gray((it % w + it / w) % 256) }
-        // Stand-in network: plain 4x nearest neighbour.
-        val out = NeuralRestore.upscale(src, w, h, { tile ->
-            FloatArray(3 * 512 * 512) {
-                val c = it / (512 * 512)
-                val p = it % (512 * 512)
-                tile[c * 128 * 128 + (p / 512 / 4) * 128 + (p % 512) / 4]
-            }
-        })
-        var wrong = 0
-        for (y in 0 until h * 4) for (x in 0 until w * 4) {
-            if (out[y * w * 4 + x] != src[(y / 4) * w + x / 4]) wrong++
-        }
-        assertEquals(0, wrong)
-    }
-
-    @Test fun colourGradeIsMild() {
-        assertEquals(gray(0), ColorGrade.pixel(gray(0), 1f))
-        assertEquals(gray(255), ColorGrade.pixel(gray(255), 1f))
-        for (v in 0..255) assertTrue(abs(luma(ColorGrade.pixel(gray(v), 1f)) - v) <= 10)
-    }
-
     @Test fun colorMixChangesOnlyTheChosenColour() {
         val green = ColorEdit.rgb(120f, 0.8f, 0.5f)
         val red = ColorEdit.rgb(0f, 0.8f, 0.5f)
@@ -117,5 +82,12 @@ class ProcessingTest {
         assertTrue((px[0] and 255) > ((px[0] shr 16) and 255))
         assertEquals(gray(255), px[1])
         assertEquals(recipe.encode(), ColorRecipe.decode(recipe.encode()).encode())
+    }
+
+    @Test fun neutralCubeIsIdentity() {
+        val cube = ColorEdit.cube(ColorRecipe(), 17)
+        assertEquals(0xFF000000.toInt(), cube[0][0][0])
+        assertEquals(gray(255), cube[16][16][16])
+        assertEquals((0xFF shl 24) or (255 shl 16), cube[16][0][0])
     }
 }

@@ -1,6 +1,8 @@
 package com.rdxcam.ui
 
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
@@ -22,12 +24,18 @@ class SettingsActivity : AppCompatActivity() {
         ui.ai.setOnCheckedChangeListener { _, v -> s.aiEnabled = v }
         ui.original.isChecked = s.saveOriginal
         ui.original.setOnCheckedChangeListener { _, v -> s.saveOriginal = v }
-        ui.strong.isChecked = s.strongProcessing
-        ui.strong.setOnCheckedChangeListener { _, v -> s.strongProcessing = v }
         ui.gpu.isChecked = s.useGpu
         ui.gpu.setOnCheckedChangeListener { _, v -> s.useGpu = v }
         ui.mirror.isChecked = s.mirrorSelfie
         ui.mirror.setOnCheckedChangeListener { _, v -> s.mirrorSelfie = v }
+        ui.apiKey.setText(s.apiKey)
+        ui.apiKey.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun afterTextChanged(t: Editable?) {
+                s.apiKey = t.toString()
+            }
+        })
         ui.blur.progress = s.blurStrength
         ui.blur.onChange { s.blurStrength = it }
 

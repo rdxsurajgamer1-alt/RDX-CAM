@@ -4,7 +4,7 @@
   <TextView android:id="@+id/hint" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:text="@string/compare_hint"/>
   <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center">
     <Button android:id="@+id/share" style="?android:attr/borderlessButtonStyle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/share"/>
-    <Button android:id="@+id/colors" style="?android:attr/borderlessButtonStyle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/colors"/>
+    <Button android:id="@+id/createAi" style="?android:attr/borderlessButtonStyle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/ai_mode"/>
     <Button android:id="@+id/delete" style="?android:attr/borderlessButtonStyle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/delete"/>
   </LinearLayout>
 </LinearLayout>
